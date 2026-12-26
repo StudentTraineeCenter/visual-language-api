@@ -3,7 +3,7 @@ import glob
 import os
 from pathlib import Path
 
-MODEL_FILE = Path("/tmp/model_int4.onnx")
+MODEL_FILE = Path("model_int4.onnx")
 
 if not MODEL_FILE.exists():
     parts = sorted(glob.glob("model_part_*"))
@@ -34,6 +34,5 @@ ort.InferenceSession = _low_mem_session
 
 from gateway_app import app, onnx_session  # noqa: E402
 
-print("Preloading ONNX session...")
 onnx_session()
-print("ONNX session ready!")
+print("ONNX session ready on disk!")
