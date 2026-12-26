@@ -1,8 +1,9 @@
-﻿import glob
+﻿import gc
+import glob
 import os
 from pathlib import Path
 
-MODEL_FILE = Path("model_int8.onnx")
+MODEL_FILE = Path("/tmp/model_int4.onnx")
 
 if not MODEL_FILE.exists():
     parts = sorted(glob.glob("model_part_*"))
@@ -13,12 +14,14 @@ if not MODEL_FILE.exists():
             path = Path(p)
             out.write(path.read_bytes())
             path.unlink()
+    gc.collect()
 
 os.environ["BACKEND"] = "onnx"
 os.environ["ONNX_PATH"] = str(MODEL_FILE)
 os.environ["DICTIONARY_PATH"] = "dictionary.json"
 
 import onnxruntime as ort
+
 _orig_session = ort.InferenceSession
 def _low_mem_session(path, **kwargs):
     so = ort.SessionOptions()
@@ -29,4 +32,8 @@ def _low_mem_session(path, **kwargs):
     return _orig_session(path, sess_options=so, **kwargs)
 ort.InferenceSession = _low_mem_session
 
-from gateway_app import app  # noqa: E402
+from gateway_app import app, onnx_session  # noqa: E402
+
+print("Preloading ONNX session...")
+onnx_session()
+print("ONNX session ready!")
