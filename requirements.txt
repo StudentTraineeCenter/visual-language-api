@@ -5,3 +5,4 @@ pillow
 numpy
 tritonclient[http]
 onnxruntime
+pillow-heif

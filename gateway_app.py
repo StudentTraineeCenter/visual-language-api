@@ -19,6 +19,8 @@ from pathlib import Path
 import numpy as np
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, UploadFile
 from PIL import Image, ImageOps, UnidentifiedImageError
+from pillow_heif import register_heif_opener
+register_heif_opener()
 
 HERE = Path(__file__).parent
 BACKEND = os.getenv("BACKEND", "triton")
