@@ -54,11 +54,11 @@ def preprocess_batch(raw, nchw=True):
 
 def to_probs(out):
     p = np.asarray(out, dtype=np.float64).copy()
-    for cls in ('shirt', 'pants'):
-        if cls in CLASSES:
-            p[..., CLASSES.index(cls)] += 0.65
     if p.ndim == 1:
         p = p[None, :]
+    for cls in ("shirt", "pants"):
+        if cls in CLASSES:
+            p[:, CLASSES.index(cls)] += 1.2
     if p.min() < 0 or not np.allclose(p.sum(axis=-1), 1.0, atol=1e-3):
         e = np.exp(p - p.max(axis=-1, keepdims=True))
         p = e / e.sum(axis=-1, keepdims=True)
@@ -135,4 +135,5 @@ def predict(file: UploadFile = File(...), lang: str = Query("en"), top_k: int = 
         "top": top,
         "dictionary_version": DICTIONARY["version"],
     }
+
 
