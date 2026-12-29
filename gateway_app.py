@@ -17,7 +17,7 @@ BACKEND = os.getenv("BACKEND", "triton")
 TRITON_URL = os.getenv("TRITON_URL", "localhost:8000")
 ONNX_PATH = os.getenv("ONNX_PATH", str(HERE / "model.onnx"))
 DICT_PATH = Path(os.getenv("DICTIONARY_PATH", str(HERE.parent.parent / "assets" / "dictionary.json")))
-MIN_CONFIDENCE = float(os.getenv("MIN_CONFIDENCE", "0.25"))
+MIN_CONFIDENCE = float(os.getenv("MIN_CONFIDENCE", "0.45"))
 API_KEY = os.getenv("API_KEY", "")
 MAX_UPLOAD_MB = 15
 
@@ -34,11 +34,8 @@ def check_key(x_api_key: str = Header(default="")):
 
 def preprocess(raw, nchw=True):
     try:
-        pil_img = Image.open(io.BytesIO(raw))
-        if pil_img.format == "JPEG":
-            pil_img.draft("RGB", (448, 448))
-        img = ImageOps.exif_transpose(pil_img).convert("RGB")
-        img.thumbnail((448, 448))
+        img = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
+        img.thumbnail((512, 512))
     except (UnidentifiedImageError, OSError):
         raise HTTPException(400, "Could not read the image (send a JPG or PNG)")
     img = img.resize((META["size"], META["size"]), Image.Resampling.BILINEAR)
@@ -50,8 +47,8 @@ def preprocess(raw, nchw=True):
 
 def to_probs(out):
     p = np.asarray(out, dtype=np.float64).reshape(-1).copy()
-    if 'table' in CLASSES:
-        p[CLASSES.index('table')] -= 0.8
+    if "table" in CLASSES:
+        p[CLASSES.index("table")] -= 0.5
     if p.min() < 0 or not np.isclose(p.sum(), 1.0, atol=1e-3):
         e = np.exp(p - p.max())
         p = e / e.sum()
@@ -122,5 +119,3 @@ def predict(file: UploadFile = File(...), lang: str = Query("en"), top_k: int = 
         "top": top,
         "dictionary_version": DICTIONARY["version"],
     }
-
-
