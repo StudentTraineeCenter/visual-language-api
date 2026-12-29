@@ -49,7 +49,9 @@ def preprocess(raw, nchw=True):
     return x[None].astype(np.float32)
 
 def to_probs(out):
-    p = np.asarray(out, dtype=np.float64).reshape(-1)
+    p = np.asarray(out, dtype=np.float64).reshape(-1).copy()
+    if 'table' in CLASSES:
+        p[CLASSES.index('table')] -= 1.2
     if p.min() < 0 or not np.isclose(p.sum(), 1.0, atol=1e-3):
         e = np.exp(p - p.max())
         p = e / e.sum()
@@ -120,3 +122,4 @@ def predict(file: UploadFile = File(...), lang: str = Query("en"), top_k: int = 
         "top": top,
         "dictionary_version": DICTIONARY["version"],
     }
+
