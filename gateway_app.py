@@ -1,5 +1,4 @@
-﻿import hashlib
-import io
+﻿import io
 import json
 import os
 from functools import lru_cache
@@ -25,6 +24,9 @@ DICTIONARY = json.loads(DICT_PATH.read_text(encoding="utf-8"))
 LANGUAGES, WORDS = DICTIONARY["languages"], DICTIONARY["words"]
 META = json.loads((HERE / "model_meta.json").read_text(encoding="utf-8"))
 CLASSES = META["classes"]
+MEAN = np.array(META["mean"], np.float32)
+STD = np.array(META["std"], np.float32)
+SIZE = int(META["size"])
 
 app = FastAPI(title="Visual Language API", version="1.0")
 
@@ -32,27 +34,32 @@ def check_key(x_api_key: str = Header(default="")):
     if API_KEY and x_api_key != API_KEY:
         raise HTTPException(401, "Missing or wrong X-API-Key header")
 
-def preprocess(raw, nchw=True):
+def to_tensor(pil_img, nchw=True):
+    resized = pil_img.resize((SIZE, SIZE), Image.Resampling.BILINEAR)
+    x = (np.asarray(resized, np.float32) / 255.0 - MEAN) / STD
+    return x.transpose(2, 0, 1) if nchw else x
+
+def preprocess_batch(raw, nchw=True):
     try:
         img = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
-        img.thumbnail((512, 512))
+        img.thumbnail((640, 640))
     except (UnidentifiedImageError, OSError):
         raise HTTPException(400, "Could not read the image (send a JPG or PNG)")
-    img = img.resize((META["size"], META["size"]), Image.Resampling.BILINEAR)
-    x = np.asarray(img, np.float32) / 255.0
-    x = (x - np.array(META["mean"], np.float32)) / np.array(META["std"], np.float32)
-    if nchw:
-        x = x.transpose(2, 0, 1)
-    return x[None].astype(np.float32)
+    w, h = img.size
+    side = int(min(w, h) * 0.82)
+    left, top = (w - side) // 2, (h - side) // 2
+    crop = img.crop((left, top, left + side, top + side))
+    batch = np.stack([to_tensor(img, nchw), to_tensor(crop, nchw)], axis=0)
+    return batch.astype(np.float32)
 
 def to_probs(out):
-    p = np.asarray(out, dtype=np.float64).reshape(-1).copy()
-    if "table" in CLASSES:
-        p[CLASSES.index("table")] -= 0.5
-    if p.min() < 0 or not np.isclose(p.sum(), 1.0, atol=1e-3):
-        e = np.exp(p - p.max())
-        p = e / e.sum()
-    return p
+    p = np.asarray(out, dtype=np.float64)
+    if p.ndim == 1:
+        p = p[None, :]
+    if p.min() < 0 or not np.allclose(p.sum(axis=-1), 1.0, atol=1e-3):
+        e = np.exp(p - p.max(axis=-1, keepdims=True))
+        p = e / e.sum(axis=-1, keepdims=True)
+    return p.mean(axis=0)
 
 @lru_cache(maxsize=1)
 def onnx_session():
@@ -62,8 +69,14 @@ def onnx_session():
 def onnx_predict(raw):
     sess = onnx_session()
     inp = sess.get_inputs()[0]
-    x = preprocess(raw, nchw=len(inp.shape) == 4 and inp.shape[1] == 3)
-    return sess.run(None, {inp.name: x})[0][0]
+    nchw = len(inp.shape) == 4 and inp.shape[1] == 3
+    x = preprocess_batch(raw, nchw=nchw)
+    try:
+        return sess.run(None, {inp.name: x})[0]
+    except Exception:
+        p0 = sess.run(None, {inp.name: x[:1]})[0][0]
+        p1 = sess.run(None, {inp.name: x[1:2]})[0][0]
+        return np.stack([p0, p1], axis=0)
 
 def run_model(raw):
     try:
